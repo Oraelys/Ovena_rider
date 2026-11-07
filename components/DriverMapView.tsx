@@ -18,7 +18,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   View, StyleSheet, Text,
   Alert, ActivityIndicator, Platform, Linking,
-  TouchableOpacity,
+  TouchableOpacity, LayoutChangeEvent,
 } from "react-native";
 import Mapbox, {
   MapView,
@@ -33,7 +33,11 @@ import * as Location from "expo-location";
 import { useTheme } from "../context/ThemeContext";
 import { IconSymbol } from "./ui/icon-symbol";
 
+// Token is read from EXPO_PUBLIC_MAPBOX_TOKEN (.env locally, EAS secret/env for builds).
+// The hardcoded fallback keeps the map working until you've set that variable —
+// delete the fallback afterwards and restrict the token in the Mapbox dashboard.
 const MAPBOX_TOKEN =
+  process.env.EXPO_PUBLIC_MAPBOX_TOKEN ??
   "pk.eyJ1Ijoib3ZlbmFkZWxpdmVyeSIsImEiOiJjbW55Y2JsMGgwMGUxMnFxeTF2MXJvaHcyIn0.pFDsi3o2UryZ_nK10MEMow";
 
 Mapbox.setAccessToken(MAPBOX_TOKEN);
@@ -44,6 +48,11 @@ const MAP_STYLE_DARK  = "mapbox://styles/mapbox/dark-v11";
 // Default zoom levels
 const ZOOM_DEFAULT     = 14;   // idle / after recenter
 const ZOOM_NAV         = 17.5; // navigation mode — 70 % more zoomed-in than 14
+
+// Android: the default TextureView can render only part of the map (rest blank)
+// in some setups. SurfaceView avoids that. Flip to false if it causes any
+// z-order problems with your overlays.
+const USE_SURFACE_VIEW = Platform.OS === "android";
 
 export interface Coordinate {
   latitude:  number;
@@ -130,11 +139,20 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
   const [fetchingRoute, setFetchingRoute] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
+  // The native map is only mounted once its container has a real, measured size.
+  // Mounting while the parent is still 0×0 / mid-resize is what leaves the map
+  // drawn into a small region with the rest of the screen blank.
+  const [mapReady, setMapReady] = useState(false);
+  const handleRootLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (width > 0 && height > 0) setMapReady(true);
+  }, []);
+
   const hasDoneInitialFly = useRef(false);
   const lastDestRef       = useRef<Coordinate | null>(null);
   const routePointsRef    = useRef<[number, number][] | null>(null); // full polyline [lng,lat][]
 
-  // ← ADD THIS BLOCK
+  // Mirror of the live camera state, updated from onCameraChanged.
   const cameraStateRef = useRef<{
     center: [number, number] | null;
     zoom: number;
@@ -150,7 +168,6 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
     if (typeof props.bearing === "number") cameraStateRef.current.bearing = props.bearing;
     if (typeof props.pitch === "number")   cameraStateRef.current.pitch   = props.pitch;
   }, []);
-  // ← END ADD
 
   // Frozen initial coordinate — set once when the first GPS fix arrives.
   // Passed to <Camera> as a STATIC prop so it never changes after mount.
@@ -233,25 +250,24 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
     }
   }, []);
 
-  // ── NORTH TRIGGER — reset bearing to 0, keep current map position ──────────
-  // We query the map's current center and zoom first so the camera call is
-  // complete. Passing only bearing/pitch with no center is unreliable in
-  // @rnmapbox/maps and can be silently dropped.
   // ── NORTH TRIGGER — reset bearing to 0 only. Keeps position, zoom, and
   // pitch untouched (compass button rotates north, nothing else). ─────────
+  // Center is passed explicitly because a camera call with only bearing/pitch
+  // can be silently dropped in @rnmapbox/maps.
   useEffect(() => {
     if (northTrigger <= 0) return;
-    const { center, pitch } = cameraStateRef.current;
+    const { center, zoom, pitch } = cameraStateRef.current;
 
     cameraRef.current?.setCamera({
       centerCoordinate:  center ?? initialCoord ?? undefined,
-      
+      zoomLevel:          zoom,
+      bearing:            0,          // ← was missing, so the compass did nothing
       pitch,
       animationDuration:  500,
       animationMode:      "easeTo",
     });
   }, [northTrigger]);
-  
+
   // ── RECENTER TRIGGER — fly to driver position only. Bearing/pitch stay
   // exactly as the user last set them. ─────────────────────────────────────
   useEffect(() => {
@@ -386,95 +402,98 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
 
   // ── Map render ───────────────────────────────────────────────────────────
   return (
-    <View style={styles.root}>
-      <MapView
-        ref={mapRef}
-        onCameraChanged={handleCameraChanged}   // ← ADD THIS LINE
-        style={StyleSheet.absoluteFill}
-        styleURL={isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT}
-        minZoomLevel={8}
-        maxZoomLevel={19}
-        logoEnabled={false}
-        attributionEnabled={false}
-        compassEnabled={false}
-        scaleBarEnabled={false}
-      >
-        {/*
-          Camera — FULLY IMPERATIVE after mount.
-          centerCoordinate uses the frozen initialCoord (set once, never updated).
-          If we passed driverCoord here it would change on every GPS tick and
-          Mapbox would animate back to the driver automatically.
-          All camera movement after mount uses cameraRef.current.setCamera().
-        */}
-        <Camera
-          ref={cameraRef}
-          zoomLevel={ZOOM_DEFAULT}
-          centerCoordinate={initialCoord}
-          bearing={0}
-          pitch={0}
-          animationMode="none"
-          animationDuration={0}
-        />
+    <View style={styles.root} onLayout={handleRootLayout}>
+      {mapReady && (
+        <MapView
+          ref={mapRef}
+          onCameraChanged={handleCameraChanged}
+          style={StyleSheet.absoluteFill}
+          styleURL={isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT}
+          minZoomLevel={8}
+          maxZoomLevel={19}
+          logoEnabled={false}
+          attributionEnabled={false}
+          compassEnabled={false}
+          scaleBarEnabled={false}
+          surfaceView={USE_SURFACE_VIEW}
+        >
+          {/*
+            Camera — FULLY IMPERATIVE after mount.
+            centerCoordinate uses the frozen initialCoord (set once, never updated).
+            If we passed driverCoord here it would change on every GPS tick and
+            Mapbox would animate back to the driver automatically.
+            All camera movement after mount uses cameraRef.current.setCamera().
+          */}
+          <Camera
+            ref={cameraRef}
+            zoomLevel={ZOOM_DEFAULT}
+            centerCoordinate={initialCoord}
+            bearing={0}
+            pitch={0}
+            animationMode="none"
+            animationDuration={0}
+          />
 
-        {/*
-          UserLocation — sole real-time GPS source.
-          onUpdate: updates ref + state for marker rendering only.
-          NEVER calls setCamera — driver can pan freely.
-        */}
-        <UserLocation
-          visible
-          animated
-          androidRenderMode="normal"
-          onUpdate={(loc) => {
-            const c: Coordinate = {
-              latitude:  loc.coords.latitude,
-              longitude: loc.coords.longitude,
-            };
-            driverCoordRef.current = c;
-            setDriverCoord(c);
-            onLocationUpdate?.(c);
-          }}
-        />
+          {/*
+            UserLocation — sole real-time GPS source.
+            onUpdate: updates ref + state for marker rendering only.
+            NEVER calls setCamera — driver can pan freely.
+          */}
+          <UserLocation
+            visible
+            animated
+            androidRenderMode="normal"
+            onUpdate={(loc) => {
+              const c: Coordinate = {
+                latitude:  loc.coords.latitude,
+                longitude: loc.coords.longitude,
+              };
+              driverCoordRef.current = c;
+              setDriverCoord(c);
+              onLocationUpdate?.(c);
+            }}
+          />
 
-        {/* Branded driver dot — only rendered once we have a real position */}
-        {driverCoord && (
-          <MarkerView
-            coordinate={[driverCoord.longitude, driverCoord.latitude]}
-            anchor={{ x: 0.5, y: 0.5 }}
-          >
-            <View style={[styles.driverPulse, { borderColor: colors.accentOrange }]}>
-              <View style={[styles.driverDot, { backgroundColor: colors.accentOrange }]} />
-            </View>
-          </MarkerView>
-        )}
-
-        {/* Route polyline */}
-        {routeGeoJSON && (
-          <ShapeSource id="routeSource" shape={routeGeoJSON}>
-            <LineLayer
-              id="routeCasing"
-              style={{ lineColor: isDark ? "#1C1C1E" : "#ffffff", lineWidth: 9, lineCap: "round", lineJoin: "round" }}
-            />
-            <LineLayer
-              id="routeLine"
-              aboveLayerID="routeCasing"
-              style={{ lineColor: colors.accentOrange, lineWidth: 5, lineCap: "round", lineJoin: "round" }}
-            />
-          </ShapeSource>
-        )}
-
-        {/* Destination pin */}
-        {destination && (
-          <MarkerView coordinate={[destination.longitude, destination.latitude]} anchor={{ x: 0.5, y: 1 }}>
-            <View style={styles.pin}>
-              <View style={[styles.pinHead, { backgroundColor: colors.accentOrange }]}>
-                <IconSymbol name="LocationArrowIcon" size={14} color="#fff" />
+          {/* Branded driver dot — only rendered once we have a real position */}
+          {driverCoord && (
+            <MarkerView
+              coordinate={[driverCoord.longitude, driverCoord.latitude]}
+              anchor={{ x: 0.5, y: 0.5 }}
+            >
+              <View style={[styles.driverPulse, { borderColor: colors.accentOrange }]}>
+                <View style={[styles.driverDot, { backgroundColor: colors.accentOrange }]} />
               </View>
-              <View style={[styles.pinTail, { borderTopColor: colors.accentOrange }]} />
-            </View>
-          </MarkerView>
-        )}
-      </MapView>
+            </MarkerView>
+          )}
+
+          {/* Route polyline */}
+          {routeGeoJSON && (
+            <ShapeSource id="routeSource" shape={routeGeoJSON}>
+              <LineLayer
+                id="routeCasing"
+                style={{ lineColor: isDark ? "#1C1C1E" : "#ffffff", lineWidth: 9, lineCap: "round", lineJoin: "round" }}
+              />
+              <LineLayer
+                id="routeLine"
+                aboveLayerID="routeCasing"
+                style={{ lineColor: colors.accentOrange, lineWidth: 5, lineCap: "round", lineJoin: "round" }}
+              />
+            </ShapeSource>
+          )}
+
+          {/* Destination pin */}
+          {destination && (
+            <MarkerView coordinate={[destination.longitude, destination.latitude]} anchor={{ x: 0.5, y: 1 }}>
+              <View style={styles.pin}>
+                <View style={[styles.pinHead, { backgroundColor: colors.accentOrange }]}>
+                  <IconSymbol name="LocationArrowIcon" size={14} color="#fff" />
+                </View>
+                <View style={[styles.pinTail, { borderTopColor: colors.accentOrange }]} />
+              </View>
+            </MarkerView>
+          )}
+        </MapView>
+      )}
 
       {/* Route info banner */}
       {routeSummary && destination && (
