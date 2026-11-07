@@ -284,8 +284,10 @@ export function PhoneInput({
   };
 
   const handleDigitsChange = (text: string) => {
-    setLocalDigits(text);
-    onChange(`${country.code} ${text}`);
+    // Cap local digits at 10 (country code is separate, shown in the pill)
+    const capped = text.slice(0, 10);
+    setLocalDigits(capped);
+    onChange(`${country.code} ${capped}`);
   };
 
   const borderColor = error ? "#e53935" : colors.separatorColor;
@@ -332,8 +334,15 @@ export function PhoneInput({
             keyboardType="phone-pad"
             autoCapitalize="none"
             autoCorrect={false}
-            maxLength={15}
+            maxLength={10}
           />
+          <Text style={[
+            phoneStyles.counter,
+            { color: colors.textMuted },
+            localDigits.length === 10 && { color: "#e53935" },
+          ]}>
+            {localDigits.length}/10
+          </Text>
         </View>
       </View>
 
@@ -376,14 +385,17 @@ const phoneStyles = StyleSheet.create({
     flex: 1,
     height: "100%",
     borderRadius: 15,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 12,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.07,
     shadowRadius: 4,
     elevation: 2,
   },
-  input: { paddingHorizontal: 14, fontSize: 15, height: "100%" },
+  input: { flex: 1, paddingHorizontal: 14, fontSize: 15, height: "100%" },
+  counter: { fontSize: 11, marginLeft: 4 },
 });
 
 // ── Main FormInput component ───────────────────────────────────────────────────
@@ -469,6 +481,7 @@ export default function FormInput(props: FormInputProps) {
 
   // Phone type: delegate to PhoneInput — it owns its own digit state internally.
   // `value` seeds the initial digits; `onChange` receives the full number string.
+  // Phone type: delegate to PhoneInput — it owns its own digit state internally.
   if (type === "phone") {
     return (
       <View style={styles.wrapper}>
@@ -486,6 +499,11 @@ export default function FormInput(props: FormInputProps) {
       </View>
     );
   }
+
+  // Password type: adds a visibility-toggle eye icon
+  const [showPassword, setShowPassword] = useState(false);
+  const isPasswordField = type === "password";
+  const resolvedSecureText = isPasswordField ? !showPassword : secureText;
 
   return (
     <View style={styles.wrapper}>
@@ -514,11 +532,23 @@ export default function FormInput(props: FormInputProps) {
           value={value}
           onChangeText={onChange}
           keyboardType={keyboardMap[type]}
-          secureTextEntry={secureText || type === "password"}
+          secureTextEntry={resolvedSecureText}
           maxLength={maxLength}
           autoCapitalize={type === "email" ? "none" : "sentences"}
           autoCorrect={false}
         />
+        {isPasswordField && (
+          <TouchableOpacity
+            onPress={() => setShowPassword((v) => !v)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={{ paddingHorizontal: 4 }}
+          >
+            {showPassword
+              ? <IconSymbol name="EyeInvisibleIcon" size={20} color={colors.textMuted} />
+              : <IconSymbol name="EyeIcon" size={20} color={colors.textMuted} />
+            }
+          </TouchableOpacity>
+        )}
         {maxLength && (
           <Text style={[
             styles.counter,
