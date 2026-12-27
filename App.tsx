@@ -2,8 +2,15 @@
 import "react-native-gesture-handler"; // ✅ MUST be first
 
 import React, { useEffect, useRef, useState } from "react";
+
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet, View, Animated, Dimensions, ActivityIndicator } from "react-native";
+import {
+  StyleSheet,
+  View,
+  Animated,
+  Dimensions,
+  ActivityIndicator,
+} from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -18,18 +25,22 @@ import TermsScreen from "./screens/TermsScreen";
 import Signup from "./screens/SignupScreen";
 import Signin from "./screens/SigninScreen";
 import HomeScreen from "./screens/HomeScreen";
+import PendingApprovalScreen from "./screens/PendingApprovalScreen";
+import { resolveEntryRoute } from "./services/driverStatusApi";
 import ForgotPasswordScreen from "./screens/ForgotPasswordScreen";
+import { useNotifications } from "./hooks/useNotifications";
 
 // ── Navigation types ──────────────────────────────────────────────────────────
 
 type RootStackParamList = {
-  Splash:       undefined;
+  Splash: undefined;
   Login_SignUp: undefined;
-  TermsScreen:  undefined;
-  Signup:       undefined;
-  SignIn:        undefined;
-  HomeScreen:   undefined;
+  TermsScreen: undefined;
+  Signup: undefined;
+  SignIn: undefined;
+  HomeScreen: undefined;
   ForgotPassword: undefined;
+  PendingApproval: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -51,8 +62,8 @@ function isTokenValid(token: string): boolean {
         atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))
           .split("")
           .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-          .join("")
-      )
+          .join(""),
+      ),
     );
     if (!payload.exp) return false;
     // Give a 30-second buffer so we don't navigate then immediately get a 401
@@ -65,8 +76,8 @@ function isTokenValid(token: string): boolean {
 // ── Splash screen ─────────────────────────────────────────────────────────────
 
 function SplashScreen({ navigation }: SplashProps) {
-  const scaleAnim     = useRef(new Animated.Value(0.5)).current;
-  const opacityAnim   = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.5)).current;
+  const opacityAnim = useRef(new Animated.Value(0)).current;
   const translateYAnim = useRef(new Animated.Value(50)).current;
 
   useEffect(() => {
@@ -74,25 +85,44 @@ function SplashScreen({ navigation }: SplashProps) {
     Animated.sequence([
       Animated.parallel([
         Animated.spring(scaleAnim, {
-          toValue: 1, friction: 4, tension: 50, useNativeDriver: true,
+          toValue: 1,
+          friction: 4,
+          tension: 50,
+          useNativeDriver: true,
         }),
         Animated.timing(opacityAnim, {
-          toValue: 1, duration: 1000, useNativeDriver: true,
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
         }),
         Animated.timing(translateYAnim, {
-          toValue: 0, duration: 1000, useNativeDriver: true,
+          toValue: 0,
+          duration: 1000,
+          useNativeDriver: true,
         }),
       ]),
       Animated.sequence([
-        Animated.timing(scaleAnim, { toValue: 1.05, duration: 200, useNativeDriver: true }),
-        Animated.timing(scaleAnim, { toValue: 1,    duration: 200, useNativeDriver: true }),
+        Animated.timing(scaleAnim, {
+          toValue: 1.05,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(scaleAnim, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
       ]),
     ]).start(async () => {
       // Check for a valid stored token
       const token = await AsyncStorage.getItem("accessToken");
       if (token && isTokenValid(token)) {
+        const route = await resolveEntryRoute(token);
         // Valid token → skip auth screens and go straight home
-        navigation.replace("HomeScreen");
+        if (route === "Login_SignUp") {
+          await AsyncStorage.multiRemove(["accessToken", "refreshToken"]);
+        }
+        navigation.replace(route);
       } else {
         // No token or expired → clear stale tokens and go to auth
         await AsyncStorage.multiRemove(["accessToken", "refreshToken"]);
@@ -122,19 +152,25 @@ function SplashScreen({ navigation }: SplashProps) {
 // ── App root ──────────────────────────────────────────────────────────────────
 
 export default function App() {
+  useNotifications(); // Custom hook to request notification permissions and get FCM token
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
         <AppDataProvider>
           <NavigationContainer>
             <Stack.Navigator screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="Splash"       component={SplashScreen} />
+              <Stack.Screen name="Splash" component={SplashScreen} />
+              <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
               <Stack.Screen name="Login_SignUp" component={Login_SignUp} />
-              <Stack.Screen name="TermsScreen"  component={TermsScreen} />
-              <Stack.Screen name="Signup"       component={Signup} />
-              <Stack.Screen name="SignIn"       component={Signin} />
-              <Stack.Screen name="HomeScreen"   component={HomeScreen} />
-              <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+              <Stack.Screen name="TermsScreen" component={TermsScreen} />
+              <Stack.Screen name="Signup" component={Signup} />
+              <Stack.Screen name="SignIn" component={Signin} />
+              <Stack.Screen name="HomeScreen" component={HomeScreen} />
+              <Stack.Screen
+                name="ForgotPassword"
+                component={ForgotPasswordScreen}
+              />
             </Stack.Navigator>
           </NavigationContainer>
         </AppDataProvider>

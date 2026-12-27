@@ -137,7 +137,7 @@ const AccountScreen: React.FC<AccountScreenProps> = ({ onBack, disconnectSockets
     <>
       <ScreenWrapper >
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.background} />
+        <StatusBar barStyle={colors.statusBarStyle} />
 
         {/* Header */}
         <View style={[styles.header, { borderBottomColor: colors.separatorColor }]}>
@@ -154,7 +154,7 @@ const AccountScreen: React.FC<AccountScreenProps> = ({ onBack, disconnectSockets
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false}>
-          {/* Vehicle row */}
+          {/* Vehicle row: Todo:   */}
           <View style={styles.vehicleRow}>
             <View style={[styles.vehicleAvatar, { backgroundColor: colors.cardSecondary }]} />
             <View>
@@ -167,10 +167,10 @@ const AccountScreen: React.FC<AccountScreenProps> = ({ onBack, disconnectSockets
 
           {/* Menu */}
           <View style={[styles.menuSection, { backgroundColor: colors.card }]}>
-            <MenuItem label="Documents"        iconName="DocumentIcon" onPress={() => setSubScreen("Documents")} />
+            {/* <MenuItem label="Documents"        iconName="DocumentIcon" onPress={() => setSubScreen("Documents")} /> */}
             <MenuItem label="Payment"          iconName="PaymentIcon"  onPress={() => setSubScreen("Payment")} />
-            <MenuItem label="Edit Information" iconName="PencilIcon"   onPress={() => setSubScreen("EditInfo")} />
-            <MenuItem label="Privacy"          iconName="LockIcon"     onPress={() => Alert.alert("Privacy", "Privacy settings coming soon.")} />
+            {/* <MenuItem label="Edit Information" iconName="PencilIcon"   onPress={() => setSubScreen("EditInfo")} /> */}
+            {/* <MenuItem label="Privacy"          iconName="LockIcon"     onPress={() => Alert.alert("Privacy", "Privacy settings coming soon.")} /> */}
             <MenuItem label="App Settings"     iconName="SettingsIcon" onPress={() => setSubScreen("AppSettings")} borderBottom={false} />
           </View>
 

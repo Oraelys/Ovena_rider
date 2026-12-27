@@ -13,6 +13,7 @@ import { PhoneInput } from "../components/FormInput";
 import { driverLogin } from "../services/signupApi";
 import { useAppData } from "../context/appDataContext";
 import { useTheme, ThemeColors } from "../context/ThemeContext";
+import { resolveEntryRoute } from "../services/driverStatusApi";
 
 // ── DEV TOGGLE ───────────────────────────────────────────────────────────────
 // true  → skip API, jump straight to HomeScreen
@@ -24,6 +25,7 @@ type RootStackParamList = {
   SignIn:       undefined;
   HomeScreen:   undefined;
   ForgotPassword: undefined;
+  PendingApproval: undefined;
 };
 
 type SignInNavProp = NativeStackNavigationProp<RootStackParamList, "SignIn">;
@@ -38,20 +40,17 @@ const SignIn = () => {
   const [password, setPassword]         = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading]           = useState(false);
-  const [loginSuccess, setLoginSuccess] = useState(false);
-
-  useEffect(() => {
-    if (loginSuccess) {
-      navigation.reset({ index: 0, routes: [{ name: "HomeScreen" }] });
-    }
-  }, [loginSuccess]);
+const [nextRoute, setNextRoute] = useState<"HomeScreen" | "PendingApproval" | null>(null);
+useEffect(() => {
+  if (nextRoute) navigation.reset({ index: 0, routes: [{ name: nextRoute }] });
+}, [nextRoute]);
 
   const handleSignIn = async () => {
     if (DEV_BYPASS_AUTH) {
       console.log("⚠️  DEV_BYPASS_AUTH is ON — skipping real sign-in");
       // Still trigger a data refresh so screens get real data if a token exists
       refresh();
-      setLoginSuccess(true);
+      
       return;
     }
 
@@ -72,15 +71,30 @@ const SignIn = () => {
       // Persist tokens first
       await AsyncStorage.setItem("accessToken", access);
       await AsyncStorage.setItem("refreshToken", refreshToken);
+      const route = await resolveEntryRoute(access);
+if (route === "HomeScreen") refresh();
+setNextRoute(route === "PendingApproval" ? "PendingApproval" : "HomeScreen");
 
       // Kick off data fetch in background — don't await so navigation isn't blocked
       refresh();
 
-      setLoginSuccess(true);
+      
     } catch (err: any) {
-      setLoading(false);
-      Alert.alert("Sign-in Failed", err.message ?? "Something went wrong. Please try again.");
-    }
+  setLoading(false);
+
+  const inactive =
+    err?.code === "user_inactive" ||
+    /user is inactive/i.test(err?.message ?? "");
+
+  if (inactive) {
+    // No tokens were issued, so clear anything stale and show the pending screen.
+    await AsyncStorage.multiRemove(["accessToken", "refreshToken"]);
+    navigation.reset({ index: 0, routes: [{ name: "PendingApproval" }] });
+    return;
+  }
+
+  Alert.alert("Sign-in Failed", err.message ?? "Something went wrong. Please try again.");
+}
   };
 
   return (

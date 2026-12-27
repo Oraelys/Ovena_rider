@@ -61,7 +61,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({ onBack }) => {
         </TouchableOpacity>
 
         {/* Sounds and voice */}
-        <TouchableOpacity
+        {/* <TouchableOpacity
           style={[styles.row, { borderBottomColor: colors.separatorColor }]}
           onPress={() => {}}
           activeOpacity={0.7}
@@ -73,10 +73,10 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({ onBack }) => {
             <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>Sounds and voice</Text>
           </View>
           <IconSymbol name="ChevronForwardIcon" size={18} color={colors.textMuted} />
-        </TouchableOpacity>
+        </TouchableOpacity> */}
 
         {/* Navigation */}
-        <TouchableOpacity
+        {/* <TouchableOpacity
           style={[styles.row, { borderBottomWidth: 0 }]}
           onPress={() => {}}
           activeOpacity={0.7}
@@ -88,7 +88,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({ onBack }) => {
             <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>Navigation</Text>
           </View>
           <IconSymbol name="ChevronForwardIcon" size={18} color={colors.textMuted} />
-        </TouchableOpacity>
+        </TouchableOpacity> */}
 
       </View>
     </SafeAreaView>

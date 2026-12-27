@@ -132,4 +132,38 @@ export async function markAllNotificationsRead(
   return result;
 }
 
+// ── Appeals: submit one ───────────────────────────────────────────────────────
+// POST /api/accounts/appeals/me/ — appeal a suspension OR a penalty.
+export interface SubmitAppealPayload {
+  suspension_id?: number;
+  penalty_id?: number;
+  reason: string;
+  evidence_asset_ids?: string[]; // UUIDs of already-uploaded evidence assets
+}
+
+export interface SubmitAppealResponse { detail?: string; data?: any; [key: string]: any }
+
+export async function submitAppeal(
+  payload: SubmitAppealPayload,
+  token: string,
+): Promise<SubmitAppealResponse> {
+  const endpoint = '/api/accounts/appeals/me/';
+
+  const reason = payload.reason?.trim();
+  if (!reason) {
+    throw new DriverActionsApiError('Please explain why you are appealing.', 400, endpoint);
+  }
+  if (payload.suspension_id == null && payload.penalty_id == null) {
+    throw new DriverActionsApiError('Choose a suspension or a penalty to appeal.', 400, endpoint);
+  }
+
+  // Only send what was actually provided — never the placeholder 0s from the docs example.
+  const body: SubmitAppealPayload = { reason };
+  if (payload.suspension_id != null) body.suspension_id = payload.suspension_id;
+  if (payload.penalty_id != null)    body.penalty_id    = payload.penalty_id;
+  if (payload.evidence_asset_ids?.length) body.evidence_asset_ids = payload.evidence_asset_ids;
+
+  return postJSON<SubmitAppealResponse>(endpoint, body, token);
+}
+
 export { DriverActionsApiError };

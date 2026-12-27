@@ -82,6 +82,22 @@ async function putJSON(endpoint: string, body: object, token?: string) {
 // ── FormData helper (PUT — multipart) ────────────────────────────────────────
 async function putFormData(endpoint: string, formData: FormData, token: string) {
   console.log("🌐 PUT (multipart) →", endpoint);
+  function logFormParts(formData: FormData) {
+  const parts: any[] = (formData as any)._parts ?? [];
+  console.log(
+    "🧾 Form parts:",
+    JSON.stringify(
+      parts.map(([key, v]) => [
+        key,
+        v && typeof v === "object" && !Array.isArray(v)
+          ? { uri: String(v.uri), name: String(v.name), type: String(v.type) }
+          : typeof v === "string"
+          ? v.slice(0, 40)
+          : `<${typeof v}>`,
+      ])
+    )
+  );
+}
   console.log("🔑 Token:", token);
 
   const res = await fetch(`${BASE_URL}${endpoint}`, {
@@ -165,7 +181,7 @@ export async function submitPersonalInfo(personalInfo: {
 // Sends the license image as a multipart file upload.
 export async function submitDocInfo(
   docInfo: {
-    drivers_license: string;   // local file:// URI
+    drivers_license: string;   // license NUMBER (text)
     nin: string;
     bvn: string;
     vehicleType: string;
@@ -178,31 +194,15 @@ export async function submitDocInfo(
   },
   token: string
 ) {
-  const formData = new FormData();
-
-  if (docInfo.drivers_license) {
-    const uri = docInfo.drivers_license;
-    const info = await FileSystem.getInfoAsync(uri);
-    console.log("📦 License file pre-upload check:", info);
-
-    if (!info.exists || (info as any).size === 0) {
-      throw new Error(
-        "License image file is missing or empty. Please re-select the photo and try again."
-      );
-    }
-
-    const filename = uri.split("/").pop() ?? "license.jpg";
-    const ext = /\.(\w+)$/.exec(filename)?.[1]?.toLowerCase() ?? "jpeg";
-    const mimeType = ext === "png" ? "image/png" : "image/jpeg";
-
-    formData.append("drivers_license", { uri, name: filename, type: mimeType } as any);
-    console.log("📸 Attaching license image:", { uri, filename, mimeType, size: (info as any).size });
-  } else {
-    console.warn("⚠️ No license picture URI provided.");
+  const license = docInfo.drivers_license?.trim();
+  if (!license) {
+    throw new Error("Please enter your driver's license number before continuing.");
   }
 
+  const formData = new FormData();
+  formData.append("drivers_license",  license);
   formData.append("nin",              docInfo.nin);
-  formData.append("bvn",              docInfo.bvn ?? "");
+formData.append("bvn",              docInfo.bvn ?? "");
   formData.append("vehicle_type",     docInfo.vehicleType);
   formData.append("vehicle_make",     docInfo.vehicleMake);
   formData.append("plate_number",     docInfo.plateNumber);
@@ -220,18 +220,15 @@ export async function submitWorkAndSafety(
   safety: SafetyReliabilityState,
   token: string
 ) {
-  const formData = new FormData();
-
-  const availabilityPayload = work.schedule;
-  formData.append("availability", JSON.stringify(availabilityPayload));
-  console.log("📅 availability:", JSON.stringify(availabilityPayload, null, 2));
+  if (!safety.bagImage || typeof safety.bagImage !== "string") {
+    throw new Error("Please upload an image of your delivery bag before continuing.");
+  }
 
   const complianceAnswers = {
     have_you_worked_as_delivery_rider: work.have_you_worked_as_delivery_rider,
     how_long_worked_as_rider:          work.how_long_worked_as_rider,
     familiarity_with_local_routes:     work.familiarity_with_local_routes,
     have_used_gps_for_deliveries:      work.have_used_gps_for_deliveries,
-
     willing_to_follow_traffic_rules:   safety.trafficRules,
     willing_to_wear_helmet_and_gear:   safety.helmet,
     punctuality_self_rating:           safety.punctuality,
@@ -240,32 +237,75 @@ export async function submitWorkAndSafety(
     why_work_with_us:                  safety.reason,
     how_soon_can_you_start:            safety.availability,
   };
-  formData.append("compliance_answers", JSON.stringify(complianceAnswers));
-  console.log("📋 compliance_answers:", JSON.stringify(complianceAnswers, null, 2));
 
-  if (safety.bagImage) {
-    const uri = safety.bagImage;
-    const info = await FileSystem.getInfoAsync(uri);
-    console.log("🎒 Bag image pre-upload check:", info);
+  const bag = await prepareImageForUpload(safety.bagImage, "bag", "Delivery bag image");
+  console.log("🎒 delivery_bag:", bag);
 
-    if (!info.exists || (info as any).size === 0) {
-      throw new Error(
-        "Bag image file is missing or empty. Please re-select the photo and try again."
-      );
-    }
+  return uploadFileMultipart({
+    endpoint: "/api/accounts/onboard/driver/phase/3/",
+    token,
+    file: bag,
+    fieldName: "delivery_bag",
+    parameters: {
+      availability:       JSON.stringify(work.schedule),
+      compliance_answers: JSON.stringify(complianceAnswers),
+    },
+  });
+}
+async function prepareImageForUpload(uri: string, baseName: string, label = "Image") {
+  const from = /^(file|content):\/\//.test(uri) ? uri : `file://${uri}`;
+  const ext = /\.(png|jpe?g)$/i.exec(uri)?.[1]?.toLowerCase() ?? "jpg";
+  const name = `${baseName}-${Date.now()}.${ext}`;
+  const to = `${FileSystem.cacheDirectory}${name}`;
 
-    const filename = uri.split("/").pop() ?? "bag.jpg";
-    const ext = /\.(\w+)$/.exec(filename)?.[1]?.toLowerCase() ?? "jpeg";
-    const mimeType = ext === "png" ? "image/png" : "image/jpeg";
+  await FileSystem.copyAsync({ from, to });
 
-    formData.append("delivery_bag", { uri, name: filename, type: mimeType } as any);
-    console.log("🎒 delivery_bag:", { uri, filename, mimeType, size: (info as any).size });
-  } else {
-    throw new Error("Please upload an image of your delivery bag before continuing.");
+  const info = await FileSystem.getInfoAsync(to);
+  if (!info.exists || (info as any).size === 0) {
+    throw new Error(`${label} could not be read. Please choose the photo again.`);
+  }
+  return { uri: to, name, type: ext === "png" ? "image/png" : "image/jpeg", size: (info as any).size };
+}
+
+async function uploadFileMultipart(opts: {
+  endpoint: string;
+  token: string;
+  file: { uri: string; name: string; type: string };
+  fieldName: string;
+  parameters: Record<string, string>; // the non-file fields
+}) {
+  console.log("🌐 PUT (native multipart) →", opts.endpoint);
+
+  const res = await FileSystem.uploadAsync(`${BASE_URL}${opts.endpoint}`, opts.file.uri, {
+    httpMethod: "PUT",
+    uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    fieldName: opts.fieldName,
+    mimeType: opts.file.type,
+    parameters: opts.parameters,
+    headers: { Authorization: `Bearer ${opts.token}` },
+  });
+
+  const rawText = res.body ?? "";
+  console.log(`📥 Raw response (${res.status}):`, rawText.slice(0, 500));
+
+  let data: any;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      `Server returned a non-JSON response (HTTP ${res.status}).\n\nPreview:\n${rawText.slice(0, 300)}`
+    );
   }
 
-  console.log("🚀 Submitting phase/3/ with keys: availability, compliance_answers, delivery_bag");
-  return putFormData("/api/accounts/onboard/driver/phase/3/", formData, token);
+  if (res.status < 200 || res.status >= 300) {
+    console.error("❌ Backend error response:", JSON.stringify(data, null, 2));
+    throw new Error(
+      data?.message || data?.detail || JSON.stringify(data) || `Request failed: ${res.status}`
+    );
+  }
+
+  console.log("✅ Response:", JSON.stringify(data, null, 2));
+  return data;
 }
 
 // ── Step 4 — Bank Details + Selfie ───────────────────────────────────────────
@@ -277,42 +317,33 @@ export async function submitBankAndSelfie(
     account_name: string;
   },
   faceImage: string,
+  ids: { nin: string; bvn?: string },   // collected on the Identification step
   token: string
 ) {
-  const formData = new FormData();
-
-  formData.append("bank_name",      bankDetails.bank_name);
-  formData.append("bank_code",      bankDetails.bank_code);
-  formData.append("account_number", bankDetails.account_number);
-  formData.append("account_name",   bankDetails.account_name);
-
   if (!faceImage) {
     throw new Error("Please take a selfie before submitting.");
   }
-
-  const info = await FileSystem.getInfoAsync(faceImage);
-  console.log("🤳 Selfie file pre-upload check:", info);
-
-  if (!info.exists || (info as any).size === 0) {
-    throw new Error(
-      "Selfie image is missing or empty. Please retake the photo and try again."
-    );
+  if (!ids.nin?.trim()) {
+    throw new Error("Your NIN is missing. Go back to the Identification step and enter it again.");
   }
 
-  const filename = faceImage.split("/").pop() ?? "selfie.jpg";
-  const ext = /\.(\w+)$/.exec(filename)?.[1]?.toLowerCase() ?? "jpeg";
-  const mimeType = ext === "png" ? "image/png" : "image/jpeg";
+    const file = await prepareImageForUpload(faceImage, "selfie", "Selfie image");
+  console.log("🤳 Selfie upload file:", file);
 
-  formData.append("verified_selfie", { uri: faceImage, name: filename, type: mimeType } as any);
-
-  console.log("📦 Step 4 — Bank + Selfie payload:");
-  console.log("  🏦 bank_name:      ", bankDetails.bank_name);
-  console.log("  🔢 bank_code:      ", bankDetails.bank_code);
-  console.log("  🔢 account_number: ", bankDetails.account_number);
-  console.log("  👤 account_name:   ", bankDetails.account_name);
-  console.log("  🤳 verified_selfie:", { uri: faceImage, name: filename, type: mimeType, size: (info as any).size });
-
-  return putFormData("/api/accounts/onboard/driver/phase/4/", formData, token);
+  return uploadFileMultipart({
+    endpoint: "/api/accounts/onboard/driver/phase/4/",
+    token,
+    file,
+    fieldName: "verified_selfie",
+    parameters: {
+      bank_name:      bankDetails.bank_name,
+      bank_code:      bankDetails.bank_code,
+      account_number: bankDetails.account_number,
+      account_name:   bankDetails.account_name,
+      nin:            ids.nin.trim(),
+      bvn:            ids.bvn?.trim() ?? "",
+    },
+  });
 }
 
 // ── Driver Login ──────────────────────────────────────────────────────────────
@@ -351,12 +382,21 @@ export async function driverLogin(
     );
   }
 
-  if (!res.ok) {
+ if (!res.ok) {
+  const inactive = data?.code === "user_inactive";
+
+  // Expected for unapproved drivers — not worth an error log.
+  if (!inactive) {
     console.error("❌ Login error response:", JSON.stringify(data, null, 2));
-    throw new Error(
-      data?.message || data?.detail || JSON.stringify(data) || `Login failed: ${res.status}`
-    );
   }
+
+  const err: any = new Error(
+    data?.message || data?.detail || JSON.stringify(data) || `Login failed: ${res.status}`
+  );
+  err.code = data?.code;      // "user_inactive" when the account isn't approved
+  err.status = res.status;
+  throw err;
+}
 
   console.log("✅ Driver login successful");
   return { access: data.access, refresh: data.refresh };

@@ -91,7 +91,7 @@ export async function updatePersonalInfo(
 
 export async function updateDocuments(
   doc: {
-    drivers_license: string; // local file:// URI (may be unchanged)
+    drivers_license: string; // license NUMBER (text)
     nin: string;
     bvn?: string;
     vehicleType: string;
@@ -106,17 +106,8 @@ export async function updateDocuments(
 ) {
   const formData = new FormData();
 
-  // Only upload the license image if it's a local file URI (user picked a new one)
-  if (doc.drivers_license && doc.drivers_license.startsWith("file://")) {
-    const info = await FileSystem.getInfoAsync(doc.drivers_license);
-    if (!info.exists || (info as any).size === 0) {
-      throw new Error("License image file is missing or empty. Please re-select and try again.");
-    }
-    const filename = doc.drivers_license.split("/").pop() ?? "license.jpg";
-    const ext = /\.(\w+)$/.exec(filename)?.[1]?.toLowerCase() ?? "jpeg";
-    const mimeType = ext === "png" ? "image/png" : "image/jpeg";
-    formData.append("drivers_license", { uri: doc.drivers_license, name: filename, type: mimeType } as any);
-  }
+  const license = doc.drivers_license?.trim();
+  if (license) formData.append("drivers_license", license);
 
   formData.append("nin",              doc.nin);
   formData.append("bvn",              doc.bvn ?? "");

@@ -18,7 +18,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   View, StyleSheet, Text,
   Alert, ActivityIndicator, Platform, Linking,
-  TouchableOpacity, LayoutChangeEvent,
+  TouchableOpacity, useWindowDimensions,
 } from "react-native";
 import Mapbox, {
   MapView,
@@ -37,8 +37,8 @@ import { IconSymbol } from "./ui/icon-symbol";
 // The hardcoded fallback keeps the map working until you've set that variable —
 // delete the fallback afterwards and restrict the token in the Mapbox dashboard.
 const MAPBOX_TOKEN =
-  process.env.EXPO_PUBLIC_MAPBOX_TOKEN ??
-  "pk.eyJ1Ijoib3ZlbmFkZWxpdmVyeSIsImEiOiJjbW55Y2JsMGgwMGUxMnFxeTF2MXJvaHcyIn0.pFDsi3o2UryZ_nK10MEMow";
+  process.env.RNMAPBOX_MAPS_DOWNLOAD_TOKEN ??
+  "pk.eyJ1Ijoib3ZlbmFkZWxpdmVyeSIsImEiOiJjbXc2aW4zeGYwaG9sMnhxdzh0Y2VxcWVkIn0.rkCSYcaRmvRHte98m2udfQ";
 
 Mapbox.setAccessToken(MAPBOX_TOKEN);
 
@@ -49,10 +49,9 @@ const MAP_STYLE_DARK  = "mapbox://styles/mapbox/dark-v11";
 const ZOOM_DEFAULT     = 14;   // idle / after recenter
 const ZOOM_NAV         = 17.5; // navigation mode — 70 % more zoomed-in than 14
 
-// Android: the default TextureView can render only part of the map (rest blank)
-// in some setups. SurfaceView avoids that. Flip to false if it causes any
-// z-order problems with your overlays.
-const USE_SURFACE_VIEW = Platform.OS === "android";
+// Android: set to true to try SurfaceView instead of the default TextureView
+// if the map ever renders partially. Off by default (original behaviour).
+const USE_SURFACE_VIEW = false;
 
 export interface Coordinate {
   latitude:  number;
@@ -139,14 +138,10 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
   const [fetchingRoute, setFetchingRoute] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
-  // The native map is only mounted once its container has a real, measured size.
-  // Mounting while the parent is still 0×0 / mid-resize is what leaves the map
-  // drawn into a small region with the rest of the screen blank.
-  const [mapReady, setMapReady] = useState(false);
-  const handleRootLayout = useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
-    if (width > 0 && height > 0) setMapReady(true);
-  }, []);
+  // Explicit pixel size for the map. Relying on absoluteFill inheritance gave a
+  // container with height 0 inside HomeScreen, so the map is sized directly from
+  // the window instead of from its parent's layout.
+  const { width: winW, height: winH } = useWindowDimensions();
 
   const hasDoneInitialFly = useRef(false);
   const lastDestRef       = useRef<Coordinate | null>(null);
@@ -154,20 +149,20 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
 
   // Mirror of the live camera state, updated from onCameraChanged.
   const cameraStateRef = useRef<{
-    center: [number, number] | null;
-    zoom: number;
-    bearing: number;
-    pitch: number;
-  }>({ center: null, zoom: ZOOM_DEFAULT, bearing: 0, pitch: 0 });
+  center: [number, number] | null;
+  zoom: number;
+  heading: number;          // was bearing
+  pitch: number;
+}>({ center: null, zoom: ZOOM_DEFAULT, heading: 0, pitch: 0 });
 
-  const handleCameraChanged = useCallback((state: any) => {
-    const props = state?.properties;
-    if (!props) return;
-    if (props.center) cameraStateRef.current.center = props.center;
-    if (typeof props.zoom === "number")    cameraStateRef.current.zoom    = props.zoom;
-    if (typeof props.bearing === "number") cameraStateRef.current.bearing = props.bearing;
-    if (typeof props.pitch === "number")   cameraStateRef.current.pitch   = props.pitch;
-  }, []);
+const handleCameraChanged = useCallback((state: any) => {
+  const props = state?.properties;
+  if (!props) return;
+  if (props.center) cameraStateRef.current.center = props.center;
+  if (typeof props.zoom === "number")    cameraStateRef.current.zoom    = props.zoom;
+  if (typeof props.heading === "number") cameraStateRef.current.heading = props.heading; // was props.bearing
+  if (typeof props.pitch === "number")   cameraStateRef.current.pitch   = props.pitch;
+}, []);
 
   // Frozen initial coordinate — set once when the first GPS fix arrives.
   // Passed to <Camera> as a STATIC prop so it never changes after mount.
@@ -257,15 +252,16 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
   useEffect(() => {
     if (northTrigger <= 0) return;
     const { center, zoom, pitch } = cameraStateRef.current;
+    console.log("[Map] north →", cameraStateRef.current);
 
-    cameraRef.current?.setCamera({
-      centerCoordinate:  center ?? initialCoord ?? undefined,
-      zoomLevel:          zoom,
-      bearing:            0,          // ← was missing, so the compass did nothing
-      pitch,
-      animationDuration:  500,
-      animationMode:      "easeTo",
-    });
+   cameraRef.current?.setCamera({
+  centerCoordinate:  center ?? initialCoord ?? undefined,
+  zoomLevel:          zoom,
+  heading:            0,
+  pitch,
+  animationDuration:  500,
+  animationMode:      "easeTo",
+});
   }, [northTrigger]);
 
   // ── RECENTER TRIGGER — fly to driver position only. Bearing/pitch stay
@@ -274,16 +270,16 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
     if (recenterTrigger <= 0) return;
     const c = driverCoordRef.current;
     if (!c) return;
-    const { bearing, pitch } = cameraStateRef.current;
+    const { heading, pitch } = cameraStateRef.current;
 
-    cameraRef.current?.setCamera({
-      centerCoordinate:  [c.longitude, c.latitude],
-      zoomLevel:          ZOOM_DEFAULT,
-      bearing,
-      pitch,
-      animationDuration:  700,
-      animationMode:      "flyTo",
-    });
+cameraRef.current?.setCamera({
+  centerCoordinate:  [c.longitude, c.latitude],
+  zoomLevel:          ZOOM_DEFAULT,
+  heading,
+  pitch,
+  animationDuration:  700,
+  animationMode:      "flyTo",
+});
   }, [recenterTrigger]);
 
   // ── PICKUP TRIGGER — fitBounds to show driver ↔ restaurant ──────────────
@@ -304,7 +300,7 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
           paddingBottom: 260,
           paddingLeft:    40,
         },
-        bearing:           0,
+        heading:           0,
         pitch:             0,
         animationDuration: 900,
         animationMode:     "flyTo",
@@ -322,7 +318,7 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
             paddingBottom: 260,
             paddingLeft:    40,
           },
-          bearing:           0,
+          heading:           0,
           pitch:             0,
           animationDuration: 900,
           animationMode:     "flyTo",
@@ -357,7 +353,7 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
     cameraRef.current?.setCamera({
       centerCoordinate:  [driver.longitude, driver.latitude],
       zoomLevel:          ZOOM_NAV,
-      bearing,            // road ahead faces top of screen
+      heading: bearing,           // road ahead faces top of screen
       pitch:              45,  // tilted perspective — road stretches into horizon
       animationDuration:  1200,
       animationMode:      "flyTo",
@@ -402,15 +398,15 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
 
   // ── Map render ───────────────────────────────────────────────────────────
   return (
-    <View style={styles.root} onLayout={handleRootLayout}>
-      {mapReady && (
+    <View style={[styles.root, { width: winW, height: winH }]}>
+      {(
         <MapView
           ref={mapRef}
           onCameraChanged={handleCameraChanged}
-          style={StyleSheet.absoluteFill}
+          onDidFinishLoadingMap={() => console.log("[Map] style loaded", winW, winH)}
+          onMapLoadingError={(e: any) => console.warn("[Map] loading error", JSON.stringify(e))}
+          style={{ width: winW, height: winH }}
           styleURL={isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT}
-          minZoomLevel={8}
-          maxZoomLevel={19}
           logoEnabled={false}
           attributionEnabled={false}
           compassEnabled={false}
@@ -428,7 +424,7 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
             ref={cameraRef}
             zoomLevel={ZOOM_DEFAULT}
             centerCoordinate={initialCoord}
-            bearing={0}
+            heading={0}
             pitch={0}
             animationMode="none"
             animationDuration={0}
@@ -529,8 +525,8 @@ const DriverMapView: React.FC<DriverMapViewProps> = ({
 export default DriverMapView;
 
 const styles = StyleSheet.create({
-  root:       { ...StyleSheet.absoluteFillObject },
-  stateBox:   { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 10, padding: 32 },
+  root:       { ...StyleSheet.absoluteFill },
+  stateBox:   { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, padding: 32 },
   stateTitle: { fontSize: 18, fontWeight: "700", textAlign: "center" },
   stateBody:  { fontSize: 14, textAlign: "center", lineHeight: 22, marginTop: 4 },
 

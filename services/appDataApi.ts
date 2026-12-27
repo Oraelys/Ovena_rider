@@ -252,3 +252,55 @@ export async function submitWithdrawal(
   console.log("✅ Withdrawal submitted:", JSON.stringify(data, null, 2));
   return data;
 }
+
+// ── Account standing: penalties & appeals ─────────────────────────────────────
+// Available to every authenticated role, even while suspended.
+// Response shapes aren't confirmed yet, so they're typed loosely.
+
+export interface PenaltiesMeResponse { detail?: string; data?: any; [key: string]: any }
+export interface AppealsMeResponse   { detail?: string; data?: any; [key: string]: any }
+
+async function authGetLogged<T>(endpoint: string, token: string): Promise<T> {
+  const url = `${BASE}${endpoint}?_ts=${Date.now()}`;
+  console.log(`[API] 🌐 GET → ${endpoint}`);
+
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+      Pragma: "no-cache",
+    },
+    cache: "no-store",
+  });
+
+  const raw = await res.text();
+  console.log(`[API] 📥 Raw response (${res.status}) [GET ${endpoint}]:`, raw.slice(0, 2000));
+
+  let data: any;
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new Error(`${endpoint} returned a non-JSON response (HTTP ${res.status}).`);
+  }
+
+  if (!res.ok) {
+    console.error(`[API] ❌ ${endpoint}:`, JSON.stringify(data, null, 2));
+    const err: any = new Error(data?.message || data?.detail || `${endpoint} failed: ${res.status}`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
+
+  console.log(`[API] ✅ ${endpoint}:`, JSON.stringify(data, null, 2));
+  return data as T;
+}
+
+// GET /api/accounts/penalties/me/ — live penalty/suspension state, strike history, suspensions
+export function fetchMyPenalties(token: string) {
+  return authGetLogged<PenaltiesMeResponse>("/api/accounts/penalties/me/", token);
+}
+
+// GET /api/accounts/appeals/me/ — appeals the user has submitted
+export function fetchMyAppeals(token: string) {
+  return authGetLogged<AppealsMeResponse>("/api/accounts/appeals/me/", token);
+}

@@ -1,12 +1,22 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
-  View, StyleSheet, Text, TouchableOpacity,
-  Animated, Dimensions, Alert, ActivityIndicator,
+  View,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  Animated,
+  Dimensions,
+  Alert,
+  ActivityIndicator,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { IconSymbol } from "../components/ui/icon-symbol";
-import PersonalStep, { PersonalStepRef } from "../components/signup/PersonalInformation";
-import DocumentStep, { DocumentStepRef } from "../components/signup/IdentificationDocumentation";
+import PersonalStep, {
+  PersonalStepRef,
+} from "../components/signup/PersonalInformation";
+import DocumentStep, {
+  DocumentStepRef,
+} from "../components/signup/IdentificationDocumentation";
 import WorkStep, {
   WorkAvailabilityState,
   DEFAULT_WORK_AVAILABILITY,
@@ -15,7 +25,11 @@ import SafetyAndReliability, {
   SafetyReliabilityState,
   DEFAULT_SAFETY_STATE,
 } from "../components/signup/SafetyAndReliability";
-import BankDetails, { BankDetailsRef, BankData, DEFAULT_BANK_DATA } from "../components/signup/BankDetails";
+import BankDetails, {
+  BankDetailsRef,
+  BankData,
+  DEFAULT_BANK_DATA,
+} from "../components/signup/BankDetails";
 import VerifyIdentity from "../components/signup/VerifyIdentity";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -33,6 +47,7 @@ type RootStackParamList = {
   Login_SignUp: undefined;
   Signup: undefined;
   HomeScreen: undefined;
+  PendingApproval: undefined;
 };
 
 type SignupNavProp = NativeStackNavigationProp<RootStackParamList, "Signup">;
@@ -86,6 +101,7 @@ const PHASE_TO_RESUME_STEP: Record<number, number> = {
 // driver's session.
 const ONBOARDING_TOKEN_KEY = "@ovena_onboarding_access_token";
 const ONBOARDING_REFRESH_KEY = "@ovena_onboarding_refresh_token";
+const ONBOARDING_IDS_KEY = "@ovena_onboarding_nin_bvn";
 
 export default function Signup() {
   const navigation = useNavigation<SignupNavProp>();
@@ -102,22 +118,36 @@ export default function Signup() {
 
   // ── Step refs (for child-driven validation) ───────────────────────────────
   const personalRef = useRef<PersonalStepRef>(null);
-  const docRef      = useRef<DocumentStepRef>(null);
-  const bankRef     = useRef<BankDetailsRef>(null);
+  const docRef = useRef<DocumentStepRef>(null);
+  const bankRef = useRef<BankDetailsRef>(null);
 
   // ── Step 1 state ──────────────────────────────────────────────────────────
   const [personalInfo, setPersonalInfo] = useState({
-    first_name: "", last_name: "", phone_number: "", email: "",
-    gender: "", birth_date: { day: "", month: "", year: "" },
-    next_of_kin_name: "", next_of_kin_phone: "",
-    residential_address: "", next_of_kin_address: "", password: "",
+    first_name: "",
+    last_name: "",
+    phone_number: "",
+    email: "",
+    gender: "",
+    birth_date: { day: "", month: "", year: "" },
+    next_of_kin_name: "",
+    next_of_kin_phone: "",
+    residential_address: "",
+    next_of_kin_address: "",
+    password: "",
   });
 
   // ── Step 2 state ──────────────────────────────────────────────────────────
   const [docInfo, setDocInfo] = useState({
-    drivers_license: "", nin: "", bvn: "", vehicleType: "",
-    vehicleMake: "", plateNumber: "", guarantorName: "", guarantorPhone: "",
-    guarantorTwoName: "", guarantorTwoPhone: "",
+    drivers_license: "",
+    nin: "",
+    bvn: "",
+    vehicleType: "",
+    vehicleMake: "",
+    plateNumber: "",
+    guarantorName: "",
+    guarantorPhone: "",
+    guarantorTwoName: "",
+    guarantorTwoPhone: "",
   });
 
   // ── Step 3 state — Work Availability ─────────────────────────────────────
@@ -144,11 +174,15 @@ export default function Signup() {
       try {
         const savedToken = await AsyncStorage.getItem(ONBOARDING_TOKEN_KEY);
         if (!savedToken) {
-          console.log("🆕 No saved onboarding token — starting fresh at step 1.");
+          console.log(
+            "🆕 No saved onboarding token — starting fresh at step 1.",
+          );
           return;
         }
 
-        console.log("🔄 Saved onboarding token found — checking application status…");
+        console.log(
+          "🔄 Saved onboarding token found — checking application status…",
+        );
         const status = await getOnboardingStatus(savedToken);
         console.log("📋 Onboarding status:", JSON.stringify(status, null, 2));
 
@@ -162,15 +196,21 @@ export default function Signup() {
           Alert.alert(
             "Application Already Submitted",
             status.reviewer_note ||
-              `Your application is ${status.submission_status || "under review"}. We'll notify you once it's been reviewed.`
+              `Your application is ${status.submission_status || "under review"}. We'll notify you once it's been reviewed.`,
           );
-          await AsyncStorage.multiRemove([ONBOARDING_TOKEN_KEY, ONBOARDING_REFRESH_KEY]);
+          await AsyncStorage.multiRemove([
+            ONBOARDING_TOKEN_KEY,
+            ONBOARDING_REFRESH_KEY,
+            ONBOARDING_IDS_KEY,
+          ]);
           navigation.goBack();
           return;
         }
 
         const resumeStep = PHASE_TO_RESUME_STEP[status.current_phase] ?? 1;
-        console.log(`↪️ Resuming at internal step ${resumeStep} (backend phase ${status.current_phase})`);
+        console.log(
+          `↪️ Resuming at internal step ${resumeStep} (backend phase ${status.current_phase})`,
+        );
         setStep(resumeStep);
 
         // NOTE: `phase_data` from the status response isn't hydrated into
@@ -180,7 +220,10 @@ export default function Signup() {
         // previously-entered values instead of blank fields.
       } catch (err) {
         // Don't block signup on a failed status check — just start fresh.
-        console.error("⚠️ Could not fetch onboarding status, starting fresh:", err);
+        console.error(
+          "⚠️ Could not fetch onboarding status, starting fresh:",
+          err,
+        );
       } finally {
         setCheckingStatus(false);
       }
@@ -192,7 +235,7 @@ export default function Signup() {
   const indicatorWidth = screenWidth / PROGRESS_SEGMENTS - 40;
   const segmentPositions = Array.from(
     { length: PROGRESS_SEGMENTS },
-    (_, i) => i * indicatorWidth
+    (_, i) => i * indicatorWidth,
   );
 
   useEffect(() => {
@@ -200,7 +243,9 @@ export default function Signup() {
     Animated.spring(animatedValue, {
       toValue: segmentPositions[segment],
       useNativeDriver: true,
-      stiffness: 200, damping: 20, mass: 1,
+      stiffness: 200,
+      damping: 20,
+      mass: 1,
     }).start();
   }, [step]);
 
@@ -225,7 +270,6 @@ export default function Signup() {
     setIsSubmitting(true);
     try {
       switch (step) {
-
         // ── Step 1: Personal Info ──────────────────────────────────────────
         case 1: {
           const { birth_date, ...rest } = personalInfo;
@@ -248,13 +292,20 @@ export default function Signup() {
         case 2: {
           console.log("📦 Step 2 payload:", JSON.stringify(docInfo, null, 2));
           await submitDocInfo(docInfo, authToken);
+          // NIN/BVN are submitted with phase 4, so keep them until then.
+          await AsyncStorage.setItem(
+            ONBOARDING_IDS_KEY,
+            JSON.stringify({ nin: docInfo.nin, bvn: docInfo.bvn }),
+          );
           break;
         }
 
         // ── Step 3: Work Availability ──────────────────────────────────────
         // No API call yet — just advance to step 4 (Safety & Reliability).
         case 3: {
-          console.log("📦 Step 3 — work availability collected (not yet submitted):");
+          console.log(
+            "📦 Step 3 — work availability collected (not yet submitted):",
+          );
           console.log(JSON.stringify(workAvailability, null, 2));
           break;
         }
@@ -266,14 +317,20 @@ export default function Signup() {
           console.log("📦 Step 4 — submitting work + safety together:");
           console.log("  Work:", JSON.stringify(workAvailability, null, 2));
           console.log("  Safety:", JSON.stringify(safetyReliability, null, 2));
-          await submitWorkAndSafety(workAvailability, safetyReliability, authToken);
+          await submitWorkAndSafety(
+            workAvailability,
+            safetyReliability,
+            authToken,
+          );
           break;
         }
 
         // ── Step 5: Bank Details ───────────────────────────────────────────
         // No API call yet — just advance to step 6 (Verify Identity).
         case 5: {
-          console.log("📦 Step 5 — bank details collected (not yet submitted):");
+          console.log(
+            "📦 Step 5 — bank details collected (not yet submitted):",
+          );
           console.log(JSON.stringify(bankDetails, null, 2));
           break;
         }
@@ -285,7 +342,26 @@ export default function Signup() {
           console.log("📦 Step 6 — submitting bank details + selfie together:");
           console.log("  Bank:", JSON.stringify(bankDetails, null, 2));
           console.log("  Selfie URI:", faceImage);
-          await submitBankAndSelfie(bankDetails, faceImage, authToken);
+          // In-memory state is empty if the app was restarted and resumed at step 5/6,
+          // so fall back to what we saved after step 2.
+          let { nin, bvn } = docInfo;
+          if (!nin) {
+            const saved = await AsyncStorage.getItem(ONBOARDING_IDS_KEY);
+            if (saved) {
+              try {
+                ({ nin, bvn } = JSON.parse(saved));
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+
+          await submitBankAndSelfie(
+            bankDetails,
+            faceImage,
+            { nin, bvn },
+            authToken,
+          );
 
           // Onboarding is complete — promote the onboarding token into the
           // app's real session keys ("accessToken"/"refreshToken"). These are
@@ -298,13 +374,15 @@ export default function Signup() {
 
           // The onboarding-specific resume token is no longer needed now
           // that the real session is established.
-          await AsyncStorage.multiRemove([ONBOARDING_TOKEN_KEY, ONBOARDING_REFRESH_KEY]);
+          await AsyncStorage.multiRemove([
+            ONBOARDING_TOKEN_KEY,
+            ONBOARDING_REFRESH_KEY,
+          ]);
 
           // Navigate immediately — do NOT put navigation.reset inside an Alert
           // callback. The component may unmount before the user taps OK, which
           // causes "Cannot read property isready of undefined".
-          refresh();
-          navigation.reset({ index: 0, routes: [{ name: "HomeScreen" }] });
+          navigation.reset({ index: 0, routes: [{ name: "PendingApproval" }] });
           return; // done — don't advance step
         }
       }
@@ -313,7 +391,7 @@ export default function Signup() {
     } catch (err: any) {
       Alert.alert(
         "Submission Failed",
-        err?.message ?? "Something went wrong. Please try again."
+        err?.message ?? "Something went wrong. Please try again.",
       );
     } finally {
       setIsSubmitting(false);
@@ -391,7 +469,13 @@ export default function Signup() {
   // before we jump them to their actual saved step.
   if (checkingStatus) {
     return (
-      <View style={[styles.container, styles.centered, { backgroundColor: colors.background }]}>
+      <View
+        style={[
+          styles.container,
+          styles.centered,
+          { backgroundColor: colors.background },
+        ]}
+      >
         <ActivityIndicator size="large" color={colors.accentOrange} />
       </View>
     );
@@ -404,11 +488,20 @@ export default function Signup() {
         <TouchableOpacity onPress={handleGoBack} style={styles.backButton}>
           <IconSymbol name="ArrowLeft" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
-        <View style={[styles.progressContainer, { backgroundColor: colors.inputBg }]}>
+        <View
+          style={[
+            styles.progressContainer,
+            { backgroundColor: colors.inputBg },
+          ]}
+        >
           <Animated.View
             style={[
               styles.progressIndicator,
-              { width: indicatorWidth, backgroundColor: colors.accentOrange, transform: [{ translateX: animatedValue }] },
+              {
+                width: indicatorWidth,
+                backgroundColor: colors.accentOrange,
+                transform: [{ translateX: animatedValue }],
+              },
             ]}
           />
         </View>
@@ -427,10 +520,11 @@ export default function Signup() {
           onPress={handleContinue}
           disabled={isSubmitting}
         >
-          {isSubmitting
-            ? <ActivityIndicator color="#fff" />
-            : <Text style={styles.continueText}>Continue</Text>
-          }
+          {isSubmitting ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.continueText}>Continue</Text>
+          )}
         </TouchableOpacity>
       )}
     </View>
@@ -441,22 +535,33 @@ const styles = StyleSheet.create({
   container: { flex: 1, paddingTop: 50 },
   centered: { justifyContent: "center", alignItems: "center" },
   progressHeader: {
-    flexDirection: "row", alignItems: "center",
-    marginHorizontal: 20, marginBottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 20,
+    marginBottom: 10,
   },
   backButton: { marginRight: 35 },
   progressContainer: {
-    flex: 1, height: 15,
-    borderRadius: 20, overflow: "hidden",
+    flex: 1,
+    height: 15,
+    borderRadius: 20,
+    overflow: "hidden",
   },
   progressIndicator: {
     height: "100%",
-    borderRadius: 20, position: "absolute", left: 0,
+    borderRadius: 20,
+    position: "absolute",
+    left: 0,
   },
   continueButton: {
-    margin: 20, padding: 15, borderRadius: 50,
+    margin: 20,
+    padding: 15,
+    borderRadius: 50,
   },
   continueText: {
-    color: "#fff", textAlign: "center", fontSize: 18, fontWeight: "bold",
+    color: "#fff",
+    textAlign: "center",
+    fontSize: 18,
+    fontWeight: "bold",
   },
 });

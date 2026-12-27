@@ -5,6 +5,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity,
   StatusBar, Modal, unstable_batchedUpdates, Animated, Alert
 } from "react-native";
+import { useDoubleBackToExit } from "../hooks/useDoubleBackToExit";
 import { IconSymbol } from "../components/ui/icon-symbol";
 import { useTheme } from "../context/ThemeContext";
 import { useAppData } from "../context/appDataContext";
@@ -70,6 +71,15 @@ const HomeScreen = () => {
   const [pickupKey,    setPickupKey]    = useState(0);
   const [navModeKey,   setNavModeKey]   = useState(0);
   const [routeSummary, setRouteSummary] = useState<RouteSummary | null>(null);
+
+
+  useDoubleBackToExit(() => {
+  if (drawerOpen) {
+    setDrawerOpen(false);   // back closes the drawer first
+    return true;            // handled, so don't count it toward exiting
+  }
+  return false;
+});
 
   // ── Stores ────────────────────────────────────────────────────────────────
   const {
